@@ -9,6 +9,7 @@ requests hit the same account at once.
 - **Double entry:** every transfer writes one debit and one credit
 - **Safe under load:** row locks prevent overdrafts and deadlocks, tested with 200 transfers at once
 - **Safe to retry:** idempotency keys make sure a repeated request moves money once
+- **Fraud checks:** suspicious transfers are held until someone approves or rejects them
 - **Append-only ledger:** a database trigger refuses changes to past entries
 
 **Stack:** Java 21, Spring Boot 4, PostgreSQL 17, Flyway, Testcontainers, Docker, GitHub Actions
@@ -40,6 +41,7 @@ flowchart LR
         Controllers --> AccountService
         Controllers --> LedgerService
         TransferService --> IdempotencyService
+        TransferService --> FraudService
         TransferService --> AccountService
         TransferService --> LedgerService
     end
@@ -47,6 +49,7 @@ flowchart LR
     LedgerService --> DB
     TransferService --> DB
     IdempotencyService --> DB
+    FraudService --> DB
 ```
 
 A transfer is one database transaction. If any step fails, nothing is saved.
@@ -63,7 +66,12 @@ sequenceDiagram
     else New key
         T->>D: Lock both accounts, lower id first
         T->>T: Check status, currency and funds
-        T->>D: Save transfer, debit, credit and balances
+        T->>T: Apply the fraud rules
+        alt Suspicious
+            T->>D: Save the transfer as HELD with the reasons
+        else Normal
+            T->>D: Save transfer, debit, credit and balances
+        end
         T->>D: Commit
         T-->>C: 201 with the new transfer
     end
@@ -75,7 +83,8 @@ sequenceDiagram
 erDiagram
     accounts ||--o{ transfers : "pays or receives"
     accounts ||--o{ ledger_entries : has
-    transfers ||--|{ ledger_entries : "one debit, one credit"
+    transfers ||--o{ ledger_entries : "one debit, one credit"
+    transfers ||--o{ fraud_flags : "held because of"
     transfers ||--o| idempotency_keys : "created by"
     accounts {
         uuid id PK
@@ -89,6 +98,12 @@ erDiagram
         uuid from_account_id FK
         uuid to_account_id FK
         bigint amount_minor
+        varchar status
+    }
+    fraud_flags {
+        uuid transfer_id PK
+        varchar rule PK
+        varchar detail
     }
     ledger_entries {
         bigint id PK
@@ -113,10 +128,27 @@ erDiagram
 | GET | `/api/v1/accounts/{id}/entries` | Lists ledger entries, newest first |
 | POST | `/api/v1/accounts/{id}/deposits` | Adds money from the system funding account |
 | POST | `/api/v1/transfers` | Moves money between two accounts |
-| GET | `/api/v1/transfers/{id}` | Returns a transfer with its two entries |
+| GET | `/api/v1/transfers/{id}` | Returns a transfer with its ledger entries |
+| GET | `/api/v1/reviews` | Lists held transfers with the reasons |
+| POST | `/api/v1/reviews/{transferId}/approve` | Moves the money of a held transfer |
+| POST | `/api/v1/reviews/{transferId}/reject` | Refuses a held transfer |
 
 Errors follow RFC 9457 (problem details). Every API response has an `X-Request-Id`
 header, and the same id is in every log line of that request.
+
+## Fraud rules
+
+A transfer that breaks a rule is saved as `HELD` and no money moves until a reviewer
+approves it. The limits can be changed in `application.yml`.
+
+| Rule | A transfer is held if |
+| --- | --- |
+| `TOO_MANY_TRANSFERS` | the account already sent 5 in the last 60 seconds |
+| `UNUSUAL_AMOUNT` | it is over 10 times the account's average, after at least 3 transfers |
+| `NEW_RECIPIENT` | it is 1000.00 or more, to an account opened less than 24 hours ago |
+
+Each rule is one class that implements `FraudRule`, so adding a rule does not change
+existing code.
 
 ## Design decisions
 
@@ -144,6 +176,15 @@ makes one of them simply wait.
 request with the same key waits for the first one to finish. A refused request does not
 use up its key, so it can be retried.
 
+**Fraud rules run while the paying account is locked.** Transfers sent at the same
+moment are checked one after the other, so they cannot slip past the limit together.
+
+**The sender sees that a transfer is held, but not why.** Reasons are only listed under
+`/reviews`, because they would tell a fraudster how to avoid the rules.
+
+**A held transfer does not reserve money.** Funds and account status are checked again
+on approval, so an approval can still be refused.
+
 **The database enforces the most important rules too.** Constraints refuse negative
 customer balances and a third entry for a transfer, and a trigger keeps the ledger
 append-only, even if the application has a bug.
@@ -163,11 +204,14 @@ scenario:
 - transfers in both directions between 2 accounts: all complete, no deadlock
 - 50 transfers from an account that can only pay for 10: exactly 10 complete
 
-After each run, every balance must equal the sum of its ledger entries.
+After each run, every balance must equal the sum of its ledger entries. Two more tests
+check that 20 simultaneous transfers cannot pass the fraud limit, and that 8 simultaneous
+approvals move the money once.
 
 ## Limits and next steps
 
-- **No login.** Anyone who can reach the API can use it, so it is for local use only.
+- **No login.** Anyone who can reach the API can use it, including the fraud reviews, so
+  it is for local use only. Reviews would need a separate staff role.
 - **One funding account per currency.** Deposits in the same currency wait for each
   other. Splitting the funding account would remove that bottleneck.
 - **Idempotency keys never expire.** A real service would delete old ones.
