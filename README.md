@@ -4,8 +4,8 @@ A REST API for accounts and money transfers built on double-entry bookkeeping.
 The goal is a small service that can never lose, create or duplicate money, even
 when many requests hit the same account at once.
 
-> Status: accounts, deposits, transfers and idempotency work. The concurrency
-> test suite is next.
+> Status: all core features work and are tested under concurrent load. API
+> documentation is being polished.
 
 ## Tech stack
 
@@ -89,11 +89,21 @@ a throwaway PostgreSQL for the tests).
 mvn verify
 ```
 
+The concurrency tests start up to 200 transfers at the same moment, 10 runs per
+scenario:
+
+- random transfers between 5 accounts: the total stays the same and nobody goes
+  below zero
+- transfers in both directions between 2 accounts: all complete, no deadlock
+- 50 transfers from an account that can only pay for 10: exactly 10 complete
+
+After each run, every balance must equal the sum of its ledger entries.
+
 ## Roadmap
 
 - [x] Project skeleton, Docker Compose, Flyway, CI
 - [x] Accounts
 - [x] Transfers with double-entry ledger entries and row locking
 - [x] Idempotency keys
-- [ ] Concurrency and invariant tests
+- [x] Concurrency and invariant tests
 - [ ] API documentation and design notes
