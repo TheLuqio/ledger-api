@@ -27,7 +27,7 @@ class AccountServiceTests {
         when(accounts.existsByTypeAndCurrency(AccountType.SYSTEM, "EUR")).thenReturn(true);
         when(accounts.save(any(Account.class))).thenAnswer(call -> call.getArgument(0));
 
-        Account account = service.open("  Ada Lovelace ", "EUR");
+        Account account = service.open("ada-id", "  Ada Lovelace ", "EUR");
 
         assertThat(account.getId()).isNotNull();
         assertThat(account.getOwnerName()).isEqualTo("Ada Lovelace");
@@ -41,7 +41,7 @@ class AccountServiceTests {
     void rejectsACurrencyWithoutAFundingAccount() {
         when(accounts.existsByTypeAndCurrency(AccountType.SYSTEM, "JPY")).thenReturn(false);
 
-        assertThatThrownBy(() -> service.open("Ada Lovelace", "JPY"))
+        assertThatThrownBy(() -> service.open("ada-id", "Ada Lovelace", "JPY"))
                 .isInstanceOf(UnsupportedCurrencyException.class)
                 .hasMessageContaining("JPY");
         verify(accounts, never()).save(any());
@@ -50,9 +50,9 @@ class AccountServiceTests {
     @Test
     void throwsWhenTheAccountDoesNotExist() {
         UUID id = UUID.randomUUID();
-        when(accounts.findByIdAndType(id, AccountType.CUSTOMER)).thenReturn(Optional.empty());
+        when(accounts.findByIdAndOwnerId(id, "ada-id")).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.get(id))
+        assertThatThrownBy(() -> service.get("ada-id", id))
                 .isInstanceOf(AccountNotFoundException.class)
                 .hasMessageContaining(id.toString());
     }

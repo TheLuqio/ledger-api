@@ -1,5 +1,6 @@
 package io.github.theluqio.ledger.account;
 
+import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -12,7 +13,9 @@ import org.springframework.data.repository.query.Param;
 
 interface AccountRepository extends JpaRepository<Account, UUID> {
 
-    Optional<Account> findByIdAndType(UUID id, AccountType type);
+    Optional<Account> findByIdAndOwnerId(UUID id, String ownerId);
+
+    boolean existsByOwnerIdAndIdIn(String ownerId, Collection<UUID> ids);
 
     boolean existsByTypeAndCurrency(AccountType type, String currency);
 

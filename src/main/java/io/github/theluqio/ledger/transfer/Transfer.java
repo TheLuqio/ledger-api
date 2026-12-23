@@ -44,6 +44,9 @@ public class Transfer implements Persistable<UUID> {
 
     private Instant decidedAt;
 
+    /** Subject of the reviewer's login token. */
+    private String decidedBy;
+
     /** True only for a transfer created in code, so saving it is a plain INSERT. */
     @Transient
     private boolean isNew;
@@ -65,12 +68,12 @@ public class Transfer implements Persistable<UUID> {
         this.isNew = true;
     }
 
-    void approve(Instant now) {
-        decide(TransferStatus.COMPLETED, now);
+    void approve(String reviewerId, Instant now) {
+        decide(TransferStatus.COMPLETED, reviewerId, now);
     }
 
-    void reject(Instant now) {
-        decide(TransferStatus.REJECTED, now);
+    void reject(String reviewerId, Instant now) {
+        decide(TransferStatus.REJECTED, reviewerId, now);
     }
 
     void requireHeld() {
@@ -79,10 +82,11 @@ public class Transfer implements Persistable<UUID> {
         }
     }
 
-    private void decide(TransferStatus decision, Instant now) {
+    private void decide(TransferStatus decision, String reviewerId, Instant now) {
         requireHeld();
         status = decision;
         decidedAt = now;
+        decidedBy = reviewerId;
     }
 
     @Override

@@ -21,6 +21,10 @@ public class Account {
     @Column(nullable = false, length = 100)
     private String ownerName;
 
+    /** Subject of the owner's login token. Null only for system accounts. */
+    @Column(updatable = false)
+    private String ownerId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private AccountType type;
@@ -47,8 +51,9 @@ public class Account {
         // required by JPA
     }
 
-    private Account(UUID id, String ownerName, String currency, Instant createdAt) {
+    private Account(UUID id, String ownerId, String ownerName, String currency, Instant createdAt) {
         this.id = id;
+        this.ownerId = ownerId;
         this.ownerName = ownerName;
         this.type = AccountType.CUSTOMER;
         this.currency = currency;
@@ -57,8 +62,9 @@ public class Account {
         this.createdAt = createdAt;
     }
 
-    public static Account openCustomerAccount(String ownerName, String currency, Instant createdAt) {
-        return new Account(UUID.randomUUID(), ownerName, currency, createdAt);
+    public static Account openCustomerAccount(String ownerId, String ownerName, String currency,
+            Instant createdAt) {
+        return new Account(UUID.randomUUID(), ownerId, ownerName, currency, createdAt);
     }
 
     /** Takes money out. Only system funding accounts may go below zero. */
@@ -83,6 +89,13 @@ public class Account {
     public void requireActive() {
         if (status != AccountStatus.ACTIVE) {
             throw new AccountNotActiveException(id, status);
+        }
+    }
+
+    /** Reported as not found, so nobody can find out which accounts other people have. */
+    public void requireOwner(String userId) {
+        if (!userId.equals(ownerId)) {
+            throw new AccountNotFoundException(id);
         }
     }
 

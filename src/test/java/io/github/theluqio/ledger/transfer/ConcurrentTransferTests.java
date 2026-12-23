@@ -34,6 +34,7 @@ import io.github.theluqio.ledger.account.InsufficientFundsException;
 class ConcurrentTransferTests {
 
     private static final int TRANSFERS = 200;
+    private static final String ADA = "ada";
 
     @Autowired
     private TransferService transferService;
@@ -135,17 +136,17 @@ class ConcurrentTransferTests {
 
     private Callable<TransferResponse> transfer(UUID from, UUID to, long amountMinor) {
         var request = new CreateTransferRequest(from, to, amountMinor, "EUR", null);
-        return () -> transferService.transfer(UUID.randomUUID().toString(), request);
+        return () -> transferService.transfer(ADA, UUID.randomUUID().toString(), request);
     }
 
     private UUID accountWith(long amountMinor) {
-        UUID id = accountService.open("Ada", "EUR").getId();
-        transferService.deposit(UUID.randomUUID().toString(), id, new DepositRequest(amountMinor, null));
+        UUID id = accountService.open(ADA, "Ada", "EUR").getId();
+        transferService.deposit("tom", UUID.randomUUID().toString(), id, new DepositRequest(amountMinor, null));
         return id;
     }
 
     private long balance(UUID id) {
-        return accountService.get(id).getBalanceMinor();
+        return accountService.get(ADA, id).getBalanceMinor();
     }
 
     private long completedTransfersFrom(List<UUID> accounts) {

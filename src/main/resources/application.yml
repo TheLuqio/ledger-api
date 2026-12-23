@@ -17,6 +17,16 @@ spring:
     enabled: true
     locations: classpath:db/migration
 
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Tokens must come from this issuer and be meant for this API.
+          issuer-uri: ${AUTH_ISSUER:http://localhost:8180/realms/ledger}
+          audiences: ledger-api
+          # Set separately, because inside Docker Keycloak has another address.
+          jwk-set-uri: ${AUTH_JWKS_URL:http://localhost:8180/realms/ledger/protocol/openid-connect/certs}
+
 server:
   port: ${PORT:8080}
 
@@ -24,7 +34,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health
   endpoint:
     health:
       probes:
@@ -39,6 +49,9 @@ springdoc:
   default-produces-media-type: application/json
   swagger-ui:
     path: /swagger-ui.html
+    oauth:
+      client-id: ledger-swagger
+      use-pkce-with-authorization-code-grant: true
 
 ledger:
   fraud:

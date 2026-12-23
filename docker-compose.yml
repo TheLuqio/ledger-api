@@ -15,6 +15,21 @@ services:
       timeout: 3s
       retries: 10
 
+  # Demo login server: development mode, and the users' passwords are in this repository.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # The address in the tokens. The app reaches Keycloak by its service name instead.
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+    ports:
+      - "127.0.0.1:8180:8080"
+    volumes:
+      - ./keycloak/ledger-realm.json:/opt/keycloak/data/import/ledger-realm.json:ro
+
   app:
     build: .
     depends_on:
@@ -24,6 +39,8 @@ services:
       DB_URL: jdbc:postgresql://db:5432/ledger
       DB_USER: ledger
       DB_PASSWORD: ledger
+      AUTH_ISSUER: http://localhost:8180/realms/ledger
+      AUTH_JWKS_URL: http://keycloak:8080/realms/ledger/protocol/openid-connect/certs
     ports:
       - "8080:8080"
 

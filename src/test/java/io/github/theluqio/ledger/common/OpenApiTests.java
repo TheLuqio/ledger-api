@@ -22,9 +22,9 @@ class OpenApiTests {
 
         assertThat(docs).hasStatus(200);
         assertThat(docs).bodyJson().extractingPath("$.paths['/api/v1/accounts'].post.responses")
-                .asMap().containsOnlyKeys("201", "400");
+                .asMap().containsOnlyKeys("201", "400", "401", "403");
         assertThat(docs).bodyJson().extractingPath("$.paths['/api/v1/transfers'].post.responses")
-                .asMap().containsOnlyKeys("201", "400", "404", "409", "422");
+                .asMap().containsOnlyKeys("201", "400", "401", "403", "404", "409", "422");
         assertThat(docs).bodyJson()
                 .extractingPath("$.components.schemas.CreateAccountRequest.properties.currency.example")
                 .isEqualTo("EUR");

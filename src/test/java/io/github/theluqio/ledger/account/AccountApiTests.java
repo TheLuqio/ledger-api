@@ -1,5 +1,6 @@
 package io.github.theluqio.ledger.account;
 
+import static io.github.theluqio.ledger.TestLogin.ADA;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -11,6 +12,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,9 +21,12 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.web.context.WebApplicationContext;
 
+import io.github.theluqio.ledger.TestLogin;
+
 /** Exercises the account endpoints against a real PostgreSQL. */
 @SpringBootTest
 @ActiveProfiles("test")
+@Import(TestLogin.class)
 class AccountApiTests {
 
     @Autowired
@@ -34,7 +39,7 @@ class AccountApiTests {
 
     @BeforeEach
     void setUp() {
-        mvc = MockMvcTester.from(context);
+        mvc = TestLogin.mvc(context);
     }
 
     @Test
@@ -46,7 +51,7 @@ class AccountApiTests {
         String location = created.getResponse().getHeader("Location");
         assertThat(location).startsWith("/api/v1/accounts/");
 
-        MvcTestResult found = mvc.get().uri(location).exchange();
+        MvcTestResult found = mvc.get().uri(location).header("Authorization", ADA).exchange();
         assertThat(found).hasStatus(200);
         assertThat(found).bodyJson().extractingPath("$.ownerName").isEqualTo("Ada Lovelace");
         assertThat(found).bodyJson().extractingPath("$.currency").isEqualTo("EUR");
@@ -94,14 +99,15 @@ class AccountApiTests {
 
     @Test
     void returns404ForAnUnknownAccount() {
-        MvcTestResult result = mvc.get().uri("/api/v1/accounts/{id}", UUID.randomUUID()).exchange();
+        MvcTestResult result = mvc.get().uri("/api/v1/accounts/{id}", UUID.randomUUID())
+                .header("Authorization", ADA).exchange();
 
         assertProblem(result, 404, "/problems/account-not-found");
     }
 
     @Test
     void returns400WhenTheIdIsNotAUuid() {
-        assertThat(mvc.get().uri("/api/v1/accounts/123").exchange()).hasStatus(400)
+        assertThat(mvc.get().uri("/api/v1/accounts/123").header("Authorization", ADA).exchange()).hasStatus(400)
                 .hasContentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON);
     }
 
@@ -110,7 +116,7 @@ class AccountApiTests {
         UUID systemId = jdbc.queryForObject(
                 "SELECT id FROM accounts WHERE type = 'SYSTEM' AND currency = 'EUR'", UUID.class);
 
-        MvcTestResult result = mvc.get().uri("/api/v1/accounts/{id}", systemId).exchange();
+        MvcTestResult result = mvc.get().uri("/api/v1/accounts/{id}", systemId).header("Authorization", ADA).exchange();
 
         assertProblem(result, 404, "/problems/account-not-found");
     }
@@ -118,16 +124,26 @@ class AccountApiTests {
     @Test
     void databaseRefusesANegativeCustomerBalance() {
         assertThatThrownBy(() -> jdbc.update("""
-                INSERT INTO accounts (id, owner_name, type, currency, status, balance_minor)
-                VALUES (?, 'Ada', 'CUSTOMER', 'EUR', 'ACTIVE', -1)""", UUID.randomUUID()))
+                INSERT INTO accounts (id, owner_id, owner_name, type, currency, status, balance_minor)
+                VALUES (?, 'ada', 'Ada', 'CUSTOMER', 'EUR', 'ACTIVE', -1)""", UUID.randomUUID()))
                 .isInstanceOf(DataIntegrityViolationException.class)
                 .hasMessageContaining("customer_balance_not_negative");
+    }
+
+    @Test
+    void databaseRefusesACustomerAccountWithoutAnOwner() {
+        assertThatThrownBy(() -> jdbc.update("""
+                INSERT INTO accounts (id, owner_name, type, currency, status)
+                VALUES (?, 'Ada', 'CUSTOMER', 'EUR', 'ACTIVE')""", UUID.randomUUID()))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("customer_account_has_owner");
     }
 
     private MvcTestResult post(String body) {
         return mvc.post().uri("/api/v1/accounts")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body)
+                .header("Authorization", ADA)
                 .exchange();
     }
 

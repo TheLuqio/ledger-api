@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -45,20 +46,24 @@ public class TransferService {
     }
 
     @Transactional
-    public TransferResponse transfer(String idempotencyKey, CreateTransferRequest request) {
-        return once(idempotencyKey, "transfer", request, () -> transfer(request));
+    public TransferResponse transfer(String userId, String idempotencyKey, CreateTransferRequest request) {
+        return once(userId, idempotencyKey, "transfer", request, () -> transfer(userId, request));
     }
 
     /** A deposit is a transfer from the system funding account, so it is double-entry too. */
     @Transactional
-    public TransferResponse deposit(String idempotencyKey, UUID accountId, DepositRequest request) {
-        return once(idempotencyKey, "deposit " + accountId, request, () -> deposit(accountId, request));
+    public TransferResponse deposit(String userId, String idempotencyKey, UUID accountId, DepositRequest request) {
+        return once(userId, idempotencyKey, "deposit " + accountId, request, () -> deposit(accountId, request));
     }
 
+    /** Only for the sender and the recipient. To everyone else the transfer does not exist. */
     @Transactional(readOnly = true)
-    public TransferResponse get(UUID id) {
-        Transfer transfer = transfers.findById(id).orElseThrow(() -> new TransferNotFoundException(id));
-        return TransferResponse.from(transfer, ledgerService.findByTransfer(id));
+    public TransferResponse get(String userId, UUID id) {
+        Transfer transfer = find(id);
+        if (!isParty(userId, transfer)) {
+            throw new TransferNotFoundException(id);
+        }
+        return withEntries(transfer);
     }
 
     @Transactional(readOnly = true)
@@ -71,50 +76,67 @@ public class TransferService {
 
     /** Moves the money of a held transfer. Accounts are checked again, they may have changed since. */
     @Transactional
-    public TransferResponse approve(UUID id) {
-        Transfer transfer = lockHeld(id);
+    public TransferResponse approve(String reviewerId, UUID id) {
+        Transfer transfer = lockForReview(reviewerId, id);
         var locked = accountService.lockBoth(transfer.getFromAccountId(), transfer.getToAccountId());
         Account from = locked.get(transfer.getFromAccountId());
         Account to = locked.get(transfer.getToAccountId());
         from.requireActive();
         to.requireActive();
         Instant now = now();
-        transfer.approve(now);
+        transfer.approve(reviewerId, now);
         return TransferResponse.from(transfer, post(transfer, from, to, now));
     }
 
     @Transactional
-    public TransferResponse reject(UUID id) {
-        Transfer transfer = lockHeld(id);
-        transfer.reject(now());
+    public TransferResponse reject(String reviewerId, UUID id) {
+        Transfer transfer = lockForReview(reviewerId, id);
+        transfer.reject(reviewerId, now());
         return TransferResponse.from(transfer, List.of());
     }
 
-    private Transfer lockHeld(UUID id) {
+    /** Four-eyes principle: nobody decides on a transfer from or to one of their own accounts. */
+    private Transfer lockForReview(String reviewerId, UUID id) {
         Transfer transfer = transfers.findByIdForUpdate(id).orElseThrow(() -> new TransferNotFoundException(id));
         transfer.requireHeld();
+        if (isParty(reviewerId, transfer)) {
+            throw new OwnTransferReviewException(id);
+        }
         return transfer;
     }
 
+    private boolean isParty(String userId, Transfer transfer) {
+        return accountService.ownsOneOf(userId, Set.of(transfer.getFromAccountId(), transfer.getToAccountId()));
+    }
+
+    private Transfer find(UUID id) {
+        return transfers.findById(id).orElseThrow(() -> new TransferNotFoundException(id));
+    }
+
+    private TransferResponse withEntries(Transfer transfer) {
+        return TransferResponse.from(transfer, ledgerService.findByTransfer(transfer.getId()));
+    }
+
     /** Moves the money the first time a key is seen. After that, returns the same transfer again. */
-    private TransferResponse once(String key, String operation, Object request, Supplier<TransferResponse> action) {
-        var earlier = idempotencyService.claim(key, operation, request);
+    private TransferResponse once(String userId, String key, String operation, Object request,
+            Supplier<TransferResponse> action) {
+        var earlier = idempotencyService.claim(userId, key, operation, request);
         if (earlier.isPresent()) {
-            return get(earlier.get());
+            return withEntries(find(earlier.get()));
         }
         TransferResponse created = action.get();
-        idempotencyService.complete(key, created.id());
+        idempotencyService.complete(userId, key, created.id());
         return created;
     }
 
-    private TransferResponse transfer(CreateTransferRequest request) {
+    private TransferResponse transfer(String userId, CreateTransferRequest request) {
         if (request.fromAccountId().equals(request.toAccountId())) {
             throw new SameAccountTransferException();
         }
         var locked = accountService.lockBoth(request.fromAccountId(), request.toAccountId());
         Account from = locked.get(request.fromAccountId());
         Account to = locked.get(request.toAccountId());
-        requireCustomer(from);
+        from.requireOwner(userId);
         requireCustomer(to);
         return move(from, to, request.amountMinor(), request.currency(), request.reference());
     }
