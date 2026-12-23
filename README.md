@@ -9,10 +9,11 @@ requests hit the same account at once.
 - **Double entry:** every transfer writes one debit and one credit
 - **Safe under load:** row locks prevent overdrafts and deadlocks, tested with 200 transfers at once
 - **Safe to retry:** idempotency keys make sure a repeated request moves money once
-- **Fraud checks:** suspicious transfers are held until someone approves or rejects them
+- **Login and roles:** Keycloak signs the tokens, and customers only reach their own accounts
+- **Fraud checks:** suspicious transfers are held until a reviewer who is not involved decides
 - **Append-only ledger:** a database trigger refuses changes to past entries
 
-**Stack:** Java 21, Spring Boot 4, PostgreSQL 17, Flyway, Testcontainers, Docker, GitHub Actions
+**Stack:** Java 21, Spring Boot 4, Spring Security, Keycloak, PostgreSQL 17, Flyway, Testcontainers, Docker, GitHub Actions
 
 ## Run it
 
@@ -24,19 +25,38 @@ cd ledger-api
 docker compose up --build
 ```
 
-Then open http://localhost:8080/swagger-ui.html and:
+These demo users exist, all with the password `demo`:
 
-1. open two accounts in `EUR`
-2. deposit `5000` (50.00 EUR) into the first one, with any `Idempotency-Key`
-3. transfer `1050` to the second one, with a new `Idempotency-Key`
+| User | Roles |
+| --- | --- |
+| `ada`, `ben` | `CUSTOMER` |
+| `tom` | `TELLER` |
+| `rita` | `REVIEWER` |
+| `omar` | `REVIEWER` and `CUSTOMER` |
+
+`./scripts/smoke-test.sh` logs in as all of them and walks through the API. To try it by
+hand, open http://localhost:8080/swagger-ui.html and click **Authorize** to log in. Use a
+private window for each user, because Keycloak remembers the login.
+
+1. as `ada`, open two accounts in `EUR`
+2. as `tom`, deposit `5000` (50.00 EUR) into the first one, with any `Idempotency-Key`
+3. as `ada`, transfer `1050` to the second one, with a new `Idempotency-Key`
 4. send the same transfer again: you get the same transfer back and no money moves
+
+If you ran an older version before, its accounts have no owner and nobody can use them.
+`docker compose down --volumes` deletes the old data.
+
+Keycloak runs in development mode with public passwords. It is only for this demo.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Client -->|HTTP and JSON| Controllers
+    Client -->|login| Keycloak
+    Client -->|HTTP, JSON and token| Security
+    Security -.->|public keys| Keycloak
     subgraph app [Spring Boot application]
+        Security[Token and role check] --> Controllers
         Controllers --> TransferService
         Controllers --> AccountService
         Controllers --> LedgerService
@@ -65,7 +85,7 @@ sequenceDiagram
         T-->>C: The original transfer
     else New key
         T->>D: Lock both accounts, lower id first
-        T->>T: Check status, currency and funds
+        T->>T: Check owner, status, currency and funds
         T->>T: Apply the fraud rules
         alt Suspicious
             T->>D: Save the transfer as HELD with the reasons
@@ -88,6 +108,7 @@ erDiagram
     transfers ||--o| idempotency_keys : "created by"
     accounts {
         uuid id PK
+        varchar owner_id
         varchar type
         varchar currency
         varchar status
@@ -99,6 +120,7 @@ erDiagram
         uuid to_account_id FK
         bigint amount_minor
         varchar status
+        varchar decided_by
     }
     fraud_flags {
         uuid transfer_id PK
@@ -113,6 +135,7 @@ erDiagram
         bigint amount_minor
     }
     idempotency_keys {
+        varchar user_id PK
         varchar idempotency_key PK
         varchar request_hash
         uuid transfer_id FK
@@ -121,17 +144,21 @@ erDiagram
 
 ## API
 
-| Method | Path | Result |
-| --- | --- | --- |
-| POST | `/api/v1/accounts` | Opens an account in EUR, USD or GBP |
-| GET | `/api/v1/accounts/{id}` | Returns the account and its balance |
-| GET | `/api/v1/accounts/{id}/entries` | Lists ledger entries, newest first |
-| POST | `/api/v1/accounts/{id}/deposits` | Adds money from the system funding account |
-| POST | `/api/v1/transfers` | Moves money between two accounts |
-| GET | `/api/v1/transfers/{id}` | Returns a transfer with its ledger entries |
-| GET | `/api/v1/reviews` | Lists held transfers with the reasons |
-| POST | `/api/v1/reviews/{transferId}/approve` | Moves the money of a held transfer |
-| POST | `/api/v1/reviews/{transferId}/reject` | Refuses a held transfer |
+| Method | Path | Role | Result |
+| --- | --- | --- | --- |
+| POST | `/api/v1/accounts` | `CUSTOMER` | Opens an account in EUR, USD or GBP |
+| GET | `/api/v1/accounts/{id}` | `CUSTOMER` | Returns the account and its balance |
+| GET | `/api/v1/accounts/{id}/entries` | `CUSTOMER` | Lists ledger entries, newest first |
+| POST | `/api/v1/accounts/{id}/deposits` | `TELLER` | Adds money from the system funding account |
+| POST | `/api/v1/transfers` | `CUSTOMER` | Moves money from your account to any account |
+| GET | `/api/v1/transfers/{id}` | `CUSTOMER` | Returns a transfer with its ledger entries |
+| GET | `/api/v1/reviews` | `REVIEWER` | Lists held transfers with the reasons |
+| POST | `/api/v1/reviews/{transferId}/approve` | `REVIEWER` | Moves the money of a held transfer |
+| POST | `/api/v1/reviews/{transferId}/reject` | `REVIEWER` | Refuses a held transfer |
+
+Without a valid token the answer is `401`, with the wrong role `403`. Accounts and transfers
+of other people are `404`, the same as if they did not exist. `/actuator/health` and the API
+docs are public.
 
 Errors follow RFC 9457 (problem details). Every API response has an `X-Request-Id`
 header, and the same id is in every log line of that request.
@@ -151,6 +178,21 @@ Each rule is one class that implements `FraudRule`, so adding a rule does not ch
 existing code.
 
 ## Design decisions
+
+**The API never sees a password.** Keycloak handles the login and signs a token. The API
+checks the signature, issuer, audience and expiry, and reads the roles from the token.
+
+**Accounts belong to the token's subject, not to a user name.** The subject (`sub`) is an id
+that stays the same when somebody changes their name or email.
+
+**Other people's accounts are `404`, not `403`.** A `403` would confirm that the account
+exists.
+
+**Four-eyes principle.** A reviewer cannot decide on a transfer from or to one of their own
+accounts, and the database stores who decided. Customers never see that name.
+
+**Endpoints are closed by default.** A path without a rule in `SecurityConfig` is refused, so
+forgetting a rule cannot open an endpoint.
 
 **Money is a whole number of minor units.** A `double` cannot store 0.1 exactly, so
 rounding errors add up. `1050` cents is always exact. Amounts such as `10.5` are
@@ -174,7 +216,7 @@ makes one of them simply wait.
 
 **The idempotency key is saved with the transfer, in one transaction.** A second
 request with the same key waits for the first one to finish. A refused request does not
-use up its key, so it can be retried.
+use up its key, so it can be retried. Keys belong to a user, so two users can use the same one.
 
 **Fraud rules run while the paying account is locked.** Transfers sent at the same
 moment are checked one after the other, so they cannot slip past the limit together.
@@ -208,10 +250,16 @@ After each run, every balance must equal the sum of its ledger entries. Two more
 check that 20 simultaneous transfers cannot pass the fraud limit, and that 8 simultaneous
 approvals move the money once.
 
+The security tests sign real tokens with a test key and send them through the normal checks:
+no token, expired, wrong issuer, wrong audience, wrong signature, wrong role and accounts of
+other customers.
+
 ## Limits and next steps
 
-- **No login.** Anyone who can reach the API can use it, including the fraud reviews, so
-  it is for local use only. Reviews would need a separate staff role.
+- **Keycloak is set up for a demo.** Production needs HTTPS, its own database and real users.
+- **A token stays valid until it expires**, a few minutes later, even if the user is blocked.
+- **Reviewers can be customers too.** They cannot decide on their own transfers, but two
+  reviewers could still approve each other's.
 - **One funding account per currency.** Deposits in the same currency wait for each
   other. Splitting the funding account would remove that bottleneck.
 - **Idempotency keys never expire.** A real service would delete old ones.

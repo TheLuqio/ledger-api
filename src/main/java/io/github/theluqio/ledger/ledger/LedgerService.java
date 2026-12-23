@@ -37,10 +37,10 @@ public class LedgerService {
         return entries.findByTransferIdOrderById(transferId);
     }
 
-    /** Entries of a customer account, newest first. */
+    /** Entries of one of the user's accounts, newest first. */
     @Transactional(readOnly = true)
-    public Page<LedgerEntry> findByAccount(UUID accountId, int page, int size) {
-        accountService.get(accountId);
+    public Page<LedgerEntry> findByAccount(String userId, UUID accountId, int page, int size) {
+        accountService.get(userId, accountId);
         return entries.findByAccountIdOrderByIdDesc(accountId, PageRequest.of(page, size));
     }
 }

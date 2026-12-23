@@ -19,8 +19,7 @@ jobs:
       - name: Build and test
         run: mvn -B verify
 
-      - name: Start with Docker Compose and check health
+      - name: Start with Docker Compose and run the smoke test
         run: |
           docker compose up --build --detach
-          curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors \
-            http://localhost:8080/actuator/health
+          ./scripts/smoke-test.sh

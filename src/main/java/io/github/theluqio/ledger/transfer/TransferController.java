@@ -1,6 +1,7 @@
 package io.github.theluqio.ledger.transfer;
 
 import java.net.URI;
+import java.security.Principal;
 import java.util.UUID;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -29,18 +30,18 @@ class TransferController {
         this.transferService = transferService;
     }
 
-    @Operation(summary = "Move money between two accounts")
+    @Operation(summary = "Move money from one of your accounts to any account")
     @ApiResponse(responseCode = "201", description = "Transfer completed, or HELD for a fraud review. A repeated key returns the original")
     @ApiResponse(responseCode = "400", description = "Invalid input or missing Idempotency-Key")
-    @ApiResponse(responseCode = "404", description = "Unknown account")
+    @ApiResponse(responseCode = "404", description = "Unknown account, or you do not own the paying one")
     @ApiResponse(responseCode = "409", description = "An account is frozen or closed")
     @ApiResponse(responseCode = "422", description = "Insufficient funds, currency mismatch or reused key")
     @PostMapping("/transfers")
-    ResponseEntity<TransferResponse> transfer(
+    ResponseEntity<TransferResponse> transfer(Principal user,
             @Parameter(required = true, description = "Unique per request, for example a UUID. Repeat it to retry safely.")
             @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody CreateTransferRequest request) {
-        return created(transferService.transfer(idempotencyKey, request));
+        return created(transferService.transfer(user.getName(), idempotencyKey, request));
     }
 
     @Operation(summary = "Deposit money into an account")
@@ -50,19 +51,20 @@ class TransferController {
     @ApiResponse(responseCode = "409", description = "The account is frozen or closed")
     @ApiResponse(responseCode = "422", description = "Reused key")
     @PostMapping("/accounts/{id}/deposits")
-    ResponseEntity<TransferResponse> deposit(@PathVariable("id") UUID accountId,
+    ResponseEntity<TransferResponse> deposit(Principal user,
+            @PathVariable("id") UUID accountId,
             @Parameter(required = true, description = "Unique per request, for example a UUID. Repeat it to retry safely.")
             @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
             @Valid @RequestBody DepositRequest request) {
-        return created(transferService.deposit(idempotencyKey, accountId, request));
+        return created(transferService.deposit(user.getName(), idempotencyKey, accountId, request));
     }
 
-    @Operation(summary = "Get a transfer with its two ledger entries")
+    @Operation(summary = "Get a transfer you sent or received, with its two ledger entries")
     @ApiResponse(responseCode = "200", description = "The transfer")
-    @ApiResponse(responseCode = "404", description = "Unknown transfer")
+    @ApiResponse(responseCode = "404", description = "Unknown transfer, or not yours")
     @GetMapping("/transfers/{id}")
-    TransferResponse get(@PathVariable("id") UUID id) {
-        return transferService.get(id);
+    TransferResponse get(Principal user, @PathVariable("id") UUID id) {
+        return transferService.get(user.getName(), id);
     }
 
     private static ResponseEntity<TransferResponse> created(TransferResponse transfer) {

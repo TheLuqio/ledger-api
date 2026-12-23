@@ -3,6 +3,7 @@ package io.github.theluqio.ledger.account;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -21,20 +22,25 @@ public class AccountService {
     }
 
     @Transactional
-    public Account open(String ownerName, String currency) {
+    public Account open(String userId, String ownerName, String currency) {
         if (!accounts.existsByTypeAndCurrency(AccountType.SYSTEM, currency)) {
             throw new UnsupportedCurrencyException(currency);
         }
         // PostgreSQL stores microseconds, so truncate to return exactly what is saved.
         var createdAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        return accounts.save(Account.openCustomerAccount(ownerName.strip(), currency, createdAt));
+        return accounts.save(Account.openCustomerAccount(userId, ownerName.strip(), currency, createdAt));
     }
 
-    /** System accounts are internal, so they are reported as not found. */
+    /** Accounts of other users and system accounts are reported as not found. */
     @Transactional(readOnly = true)
-    public Account get(UUID id) {
-        return accounts.findByIdAndType(id, AccountType.CUSTOMER)
+    public Account get(String userId, UUID id) {
+        return accounts.findByIdAndOwnerId(id, userId)
                 .orElseThrow(() -> new AccountNotFoundException(id));
+    }
+
+    @Transactional(readOnly = true)
+    public boolean ownsOneOf(String userId, Set<UUID> accountIds) {
+        return accounts.existsByOwnerIdAndIdIn(userId, accountIds);
     }
 
     @Transactional(readOnly = true)

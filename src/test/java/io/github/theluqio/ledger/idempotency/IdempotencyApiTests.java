@@ -1,5 +1,8 @@
 package io.github.theluqio.ledger.idempotency;
 
+import static io.github.theluqio.ledger.TestLogin.ADA;
+import static io.github.theluqio.ledger.TestLogin.BEN;
+import static io.github.theluqio.ledger.TestLogin.TOM;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Collections;
@@ -15,14 +18,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.web.context.WebApplicationContext;
 
+import io.github.theluqio.ledger.TestLogin;
+
 @SpringBootTest
 @ActiveProfiles("test")
+@Import(TestLogin.class)
 class IdempotencyApiTests {
 
     @Autowired
@@ -34,9 +41,9 @@ class IdempotencyApiTests {
 
     @BeforeEach
     void setUp() {
-        mvc = MockMvcTester.from(context);
-        from = openAccount();
-        to = openAccount();
+        mvc = TestLogin.mvc(context);
+        from = openAccount(ADA);
+        to = openAccount(ADA);
         assertThat(deposit(newKey(), from, 1000)).hasStatus(201);
     }
 
@@ -70,7 +77,6 @@ class IdempotencyApiTests {
         assertThat(transfer(key, 300)).hasStatus(201);
 
         assertProblem(transfer(key, 301), 422, "idempotency-key-reused");
-        assertProblem(deposit(key, to, 300), 422, "idempotency-key-reused");
         assertThat(balance(from)).isEqualTo(700);
     }
 
@@ -80,6 +86,22 @@ class IdempotencyApiTests {
         assertThat(deposit(key, from, 50)).hasStatus(201);
 
         assertProblem(deposit(key, to, 50), 422, "idempotency-key-reused");
+    }
+
+    @Test
+    void twoUsersCanUseTheSameKey() {
+        String key = newKey();
+        String bensAccount = openAccount(BEN);
+        assertThat(deposit(newKey(), bensAccount, 1000)).hasStatus(201);
+
+        MvcTestResult adas = transfer(key, 300);
+        MvcTestResult bens = transfer(BEN, key, bensAccount, 200);
+
+        assertThat(adas).hasStatus(201);
+        assertThat(bens).hasStatus(201);
+        assertThat(idOf(bens)).isNotEqualTo(idOf(adas));
+        assertThat(balance(from)).isEqualTo(700);
+        assertThat(balance(to)).isEqualTo(500);
     }
 
     @Test
@@ -117,33 +139,43 @@ class IdempotencyApiTests {
         assertThat(balance(to)).isEqualTo(300);
     }
 
+    private static String idOf(MvcTestResult result) {
+        return read(result, "$.id");
+    }
+
     private static String newKey() {
         return UUID.randomUUID().toString();
     }
 
-    private String openAccount() {
-        return read(post(null, "/api/v1/accounts", """
+    private String openAccount(String user) {
+        return read(post(user, null, "/api/v1/accounts", """
                 {"ownerName": "Ada", "currency": "EUR"}"""), "$.id");
     }
 
     private MvcTestResult deposit(String key, String account, long amountMinor) {
-        return post(key, "/api/v1/accounts/" + account + "/deposits", """
+        return post(TOM, key, "/api/v1/accounts/" + account + "/deposits", """
                 {"amountMinor": %d}""".formatted(amountMinor));
     }
 
     private MvcTestResult transfer(String key, long amountMinor) {
-        return post(key, "/api/v1/transfers", """
+        return transfer(ADA, key, from, amountMinor);
+    }
+
+    private MvcTestResult transfer(String user, String key, String from, long amountMinor) {
+        return post(user, key, "/api/v1/transfers", """
                 {"fromAccountId": "%s", "toAccountId": "%s", "amountMinor": %d, "currency": "EUR"}"""
                 .formatted(from, to, amountMinor));
     }
 
     private long balance(String account) {
-        Number balance = read(mvc.get().uri("/api/v1/accounts/" + account).exchange(), "$.balanceMinor");
+        Number balance = read(mvc.get().uri("/api/v1/accounts/" + account)
+                .header("Authorization", ADA).exchange(), "$.balanceMinor");
         return balance.longValue();
     }
 
-    private MvcTestResult post(String key, String path, String body) {
-        var request = mvc.post().uri(path).contentType(MediaType.APPLICATION_JSON).content(body);
+    private MvcTestResult post(String user, String key, String path, String body) {
+        var request = mvc.post().uri(path).header("Authorization", user)
+                .contentType(MediaType.APPLICATION_JSON).content(body);
         if (key != null) {
             request.header("Idempotency-Key", key);
         }

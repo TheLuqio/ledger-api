@@ -1,5 +1,6 @@
 package io.github.theluqio.ledger.transfer;
 
+import java.security.Principal;
 import java.util.UUID;
 
 import io.swagger.v3.oas.annotations.Operation;
@@ -40,20 +41,22 @@ class ReviewController {
 
     @Operation(summary = "Approve a held transfer and move the money")
     @ApiResponse(responseCode = "200", description = "Transfer completed")
+    @ApiResponse(responseCode = "403", description = "Not a reviewer, or the transfer uses your own account")
     @ApiResponse(responseCode = "404", description = "Unknown transfer")
     @ApiResponse(responseCode = "409", description = "Transfer is not held, or an account is frozen or closed")
     @ApiResponse(responseCode = "422", description = "The account no longer has enough money")
     @PostMapping("/{transferId}/approve")
-    TransferResponse approve(@PathVariable("transferId") UUID transferId) {
-        return transferService.approve(transferId);
+    TransferResponse approve(Principal reviewer, @PathVariable("transferId") UUID transferId) {
+        return transferService.approve(reviewer.getName(), transferId);
     }
 
     @Operation(summary = "Reject a held transfer, no money moves")
     @ApiResponse(responseCode = "200", description = "Transfer rejected")
+    @ApiResponse(responseCode = "403", description = "Not a reviewer, or the transfer uses your own account")
     @ApiResponse(responseCode = "404", description = "Unknown transfer")
     @ApiResponse(responseCode = "409", description = "Transfer is not held")
     @PostMapping("/{transferId}/reject")
-    TransferResponse reject(@PathVariable("transferId") UUID transferId) {
-        return transferService.reject(transferId);
+    TransferResponse reject(Principal reviewer, @PathVariable("transferId") UUID transferId) {
+        return transferService.reject(reviewer.getName(), transferId);
     }
 }

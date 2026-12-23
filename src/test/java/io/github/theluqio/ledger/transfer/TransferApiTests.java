@@ -1,5 +1,7 @@
 package io.github.theluqio.ledger.transfer;
 
+import static io.github.theluqio.ledger.TestLogin.ADA;
+import static io.github.theluqio.ledger.TestLogin.TOM;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -13,6 +15,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -21,9 +24,12 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.web.context.WebApplicationContext;
 
+import io.github.theluqio.ledger.TestLogin;
+
 /** Exercises deposits, transfers and the ledger against a real PostgreSQL. */
 @SpringBootTest
 @ActiveProfiles("test")
+@Import(TestLogin.class)
 class TransferApiTests {
 
     @Autowired
@@ -36,7 +42,7 @@ class TransferApiTests {
 
     @BeforeEach
     void setUp() {
-        mvc = MockMvcTester.from(context);
+        mvc = TestLogin.mvc(context);
     }
 
     /** Runs after every test, including the ones where a transfer is refused. */
@@ -83,7 +89,7 @@ class TransferApiTests {
         assertThat(balance(from)).isEqualTo(3950);
         assertThat(balance(to)).isEqualTo(1050);
 
-        MvcTestResult found = mvc.get().uri(created.getResponse().getHeader("Location")).exchange();
+        MvcTestResult found = get(created.getResponse().getHeader("Location"));
         assertThat(found).hasStatus(200);
         assertThat(found).bodyJson().extractingPath("$.status").isEqualTo("COMPLETED");
         assertThat(found).bodyJson().extractingPath("$.reference").isEqualTo("Rent");
@@ -206,19 +212,19 @@ class TransferApiTests {
     }
 
     private String openAccount(String currency) {
-        MvcTestResult result = post("/api/v1/accounts", """
+        MvcTestResult result = post(ADA, "/api/v1/accounts", """
                 {"ownerName": "Ada", "currency": "%s"}""".formatted(currency));
         assertThat(result).hasStatus(201);
         return read(result, "$.id");
     }
 
     private MvcTestResult deposit(String account, String amountMinor) {
-        return post("/api/v1/accounts/" + account + "/deposits", """
+        return post(TOM, "/api/v1/accounts/" + account + "/deposits", """
                 {"amountMinor": %s}""".formatted(amountMinor));
     }
 
     private MvcTestResult transfer(String from, String to, String amountMinor, String currency) {
-        return post("/api/v1/transfers", """
+        return post(ADA, "/api/v1/transfers", """
                 {"fromAccountId": "%s", "toAccountId": "%s", "amountMinor": %s,
                  "currency": "%s", "reference": "Rent"}""".formatted(from, to, amountMinor, currency));
     }
@@ -229,11 +235,12 @@ class TransferApiTests {
     }
 
     private MvcTestResult get(String path) {
-        return mvc.get().uri(path).exchange();
+        return mvc.get().uri(path).header("Authorization", ADA).exchange();
     }
 
-    private MvcTestResult post(String path, String body) {
-        return mvc.post().uri(path).header("Idempotency-Key", UUID.randomUUID().toString())
+    private MvcTestResult post(String user, String path, String body) {
+        return mvc.post().uri(path).header("Authorization", user)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
                 .contentType(MediaType.APPLICATION_JSON).content(body).exchange();
     }
 

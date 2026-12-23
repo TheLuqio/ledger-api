@@ -11,7 +11,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class AccountTests {
 
-    private final Account account = Account.openCustomerAccount("Ada", "EUR", Instant.EPOCH);
+    private final Account account = Account.openCustomerAccount("ada-id", "Ada", "EUR", Instant.EPOCH);
 
     @Test
     void canSpendTheWholeBalance() {
@@ -34,6 +34,13 @@ class AccountTests {
     void refusesAmountsThatAreNotPositive(long amount) {
         assertThatThrownBy(() -> account.deposit(amount)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> account.withdraw(amount)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void onlyTheOwnerMayUseIt() {
+        account.requireOwner("ada-id");
+
+        assertThatThrownBy(() -> account.requireOwner("ben-id")).isInstanceOf(AccountNotFoundException.class);
     }
 
     @Test
