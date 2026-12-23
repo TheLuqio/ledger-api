@@ -1,11 +1,13 @@
 package io.github.theluqio.ledger.transfer;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
 
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,6 +15,10 @@ import io.github.theluqio.ledger.account.Account;
 import io.github.theluqio.ledger.account.AccountNotFoundException;
 import io.github.theluqio.ledger.account.AccountService;
 import io.github.theluqio.ledger.account.AccountType;
+import io.github.theluqio.ledger.common.PageResponse;
+import io.github.theluqio.ledger.fraud.FraudFlag;
+import io.github.theluqio.ledger.fraud.FraudService;
+import io.github.theluqio.ledger.fraud.TransferAttempt;
 import io.github.theluqio.ledger.idempotency.IdempotencyService;
 import io.github.theluqio.ledger.ledger.LedgerEntry;
 import io.github.theluqio.ledger.ledger.LedgerService;
@@ -25,14 +31,16 @@ public class TransferService {
     private final AccountService accountService;
     private final LedgerService ledgerService;
     private final IdempotencyService idempotencyService;
+    private final FraudService fraudService;
     private final Clock clock;
 
     TransferService(TransferRepository transfers, AccountService accountService, LedgerService ledgerService,
-            IdempotencyService idempotencyService, Clock clock) {
+            IdempotencyService idempotencyService, FraudService fraudService, Clock clock) {
         this.transfers = transfers;
         this.accountService = accountService;
         this.ledgerService = ledgerService;
         this.idempotencyService = idempotencyService;
+        this.fraudService = fraudService;
         this.clock = clock;
     }
 
@@ -51,6 +59,41 @@ public class TransferService {
     public TransferResponse get(UUID id) {
         Transfer transfer = transfers.findById(id).orElseThrow(() -> new TransferNotFoundException(id));
         return TransferResponse.from(transfer, ledgerService.findByTransfer(id));
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<ReviewResponse> findHeld(int page, int size) {
+        var held = transfers.findByStatusOrderByCreatedAtAscIdAsc(TransferStatus.HELD, PageRequest.of(page, size));
+        var flags = fraudService.findByTransfers(held.map(Transfer::getId).getContent());
+        return PageResponse.from(held,
+                transfer -> ReviewResponse.from(transfer, flags.getOrDefault(transfer.getId(), List.of())));
+    }
+
+    /** Moves the money of a held transfer. Accounts are checked again, they may have changed since. */
+    @Transactional
+    public TransferResponse approve(UUID id) {
+        Transfer transfer = lockHeld(id);
+        var locked = accountService.lockBoth(transfer.getFromAccountId(), transfer.getToAccountId());
+        Account from = locked.get(transfer.getFromAccountId());
+        Account to = locked.get(transfer.getToAccountId());
+        from.requireActive();
+        to.requireActive();
+        Instant now = now();
+        transfer.approve(now);
+        return TransferResponse.from(transfer, post(transfer, from, to, now));
+    }
+
+    @Transactional
+    public TransferResponse reject(UUID id) {
+        Transfer transfer = lockHeld(id);
+        transfer.reject(now());
+        return TransferResponse.from(transfer, List.of());
+    }
+
+    private Transfer lockHeld(UUID id) {
+        Transfer transfer = transfers.findByIdForUpdate(id).orElseThrow(() -> new TransferNotFoundException(id));
+        transfer.requireHeld();
+        return transfer;
     }
 
     /** Moves the money the first time a key is seen. After that, returns the same transfer again. */
@@ -89,16 +132,33 @@ public class TransferService {
         if (!from.getCurrency().equals(currency) || !to.getCurrency().equals(currency)) {
             throw new CurrencyMismatchException(currency);
         }
-        from.withdraw(amountMinor);
-        to.deposit(amountMinor);
+        from.requireFunds(amountMinor);
 
-        var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        // Flush first: the ledger entries reference this row.
+        Instant now = now();
+        // Deposits come from the bank itself, so only customer transfers are checked.
+        List<FraudFlag> flags = from.getType() == AccountType.CUSTOMER
+                ? fraudService.check(new TransferAttempt(from.getId(), amountMinor, to.getCreatedAt(), now))
+                : List.of();
+        TransferStatus status = flags.isEmpty() ? TransferStatus.COMPLETED : TransferStatus.HELD;
+        // Flush first: ledger entries and fraud flags reference this row.
         Transfer transfer = transfers.saveAndFlush(
-                new Transfer(from.getId(), to.getId(), amountMinor, currency, reference, now));
-        List<LedgerEntry> entries = ledgerService.record(
-                transfer.getId(), from.getId(), to.getId(), amountMinor, now);
-        return TransferResponse.from(transfer, entries);
+                new Transfer(from.getId(), to.getId(), amountMinor, currency, reference, status, now));
+        if (status == TransferStatus.HELD) {
+            fraudService.save(transfer.getId(), flags);
+            return TransferResponse.from(transfer, List.of());
+        }
+        return TransferResponse.from(transfer, post(transfer, from, to, now));
+    }
+
+    /** The only place where money moves: both balances and both ledger entries, always together. */
+    private List<LedgerEntry> post(Transfer transfer, Account from, Account to, Instant now) {
+        from.withdraw(transfer.getAmountMinor());
+        to.deposit(transfer.getAmountMinor());
+        return ledgerService.record(transfer.getId(), from.getId(), to.getId(), transfer.getAmountMinor(), now);
+    }
+
+    private Instant now() {
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
     }
 
     private static void requireCustomer(Account account) {

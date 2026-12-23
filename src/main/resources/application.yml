@@ -39,3 +39,15 @@ springdoc:
   default-produces-media-type: application/json
   swagger-ui:
     path: /swagger-ui.html
+
+ledger:
+  fraud:
+    # More transfers than this from one account within the window are held.
+    max-transfers-in-window: 5
+    window: 60s
+    # Held if above this many times the average, once there are enough transfers.
+    unusual-amount-factor: 10
+    min-transfers-for-average: 3
+    # Held if the recipient account is newer than this and the amount is at least this.
+    new-account-age: 24h
+    new-account-amount-minor: 100000

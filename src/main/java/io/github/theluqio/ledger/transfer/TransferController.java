@@ -30,7 +30,7 @@ class TransferController {
     }
 
     @Operation(summary = "Move money between two accounts")
-    @ApiResponse(responseCode = "201", description = "Transfer completed, or the original transfer for a repeated key")
+    @ApiResponse(responseCode = "201", description = "Transfer completed, or HELD for a fraud review. A repeated key returns the original")
     @ApiResponse(responseCode = "400", description = "Invalid input or missing Idempotency-Key")
     @ApiResponse(responseCode = "404", description = "Unknown account")
     @ApiResponse(responseCode = "409", description = "An account is frozen or closed")

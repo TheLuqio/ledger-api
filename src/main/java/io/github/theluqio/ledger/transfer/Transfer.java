@@ -42,6 +42,8 @@ public class Transfer implements Persistable<UUID> {
     @Column(nullable = false)
     private Instant createdAt;
 
+    private Instant decidedAt;
+
     /** True only for a transfer created in code, so saving it is a plain INSERT. */
     @Transient
     private boolean isNew;
@@ -51,16 +53,36 @@ public class Transfer implements Persistable<UUID> {
     }
 
     Transfer(UUID fromAccountId, UUID toAccountId, long amountMinor, String currency, String reference,
-            Instant createdAt) {
+            TransferStatus status, Instant createdAt) {
         this.id = UUID.randomUUID();
         this.fromAccountId = fromAccountId;
         this.toAccountId = toAccountId;
         this.amountMinor = amountMinor;
         this.currency = currency;
-        this.status = TransferStatus.COMPLETED;
+        this.status = status;
         this.reference = reference;
         this.createdAt = createdAt;
         this.isNew = true;
+    }
+
+    void approve(Instant now) {
+        decide(TransferStatus.COMPLETED, now);
+    }
+
+    void reject(Instant now) {
+        decide(TransferStatus.REJECTED, now);
+    }
+
+    void requireHeld() {
+        if (status != TransferStatus.HELD) {
+            throw new TransferNotHeldException(id, status);
+        }
+    }
+
+    private void decide(TransferStatus decision, Instant now) {
+        requireHeld();
+        status = decision;
+        decidedAt = now;
     }
 
     @Override
