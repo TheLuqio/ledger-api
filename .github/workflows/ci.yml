@@ -19,5 +19,8 @@ jobs:
       - name: Build and test
         run: mvn -B verify
 
-      - name: Build Docker image
-        run: docker build -t ledger-api:ci .
+      - name: Start with Docker Compose and check health
+        run: |
+          docker compose up --build --detach
+          curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors \
+            http://localhost:8080/actuator/health
