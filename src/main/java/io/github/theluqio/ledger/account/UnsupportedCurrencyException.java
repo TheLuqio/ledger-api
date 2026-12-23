@@ -1,8 +1,13 @@
 package io.github.theluqio.ledger.account;
 
-public class UnsupportedCurrencyException extends RuntimeException {
+import org.springframework.http.HttpStatus;
+
+import io.github.theluqio.ledger.common.ApiException;
+
+public class UnsupportedCurrencyException extends ApiException {
 
     public UnsupportedCurrencyException(String currency) {
-        super("Currency " + currency + " is not supported");
+        super(HttpStatus.BAD_REQUEST, "unsupported-currency", "Unsupported currency",
+                "Currency " + currency + " is not supported");
     }
 }

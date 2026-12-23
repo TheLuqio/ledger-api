@@ -1,0 +1,103 @@
+package io.github.theluqio.ledger.transfer;
+
+import java.time.Instant;
+import java.util.UUID;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
+
+import org.springframework.data.domain.Persistable;
+
+@Entity
+@Table(name = "transfers")
+public class Transfer implements Persistable<UUID> {
+
+    @Id
+    private UUID id;
+
+    @Column(nullable = false)
+    private UUID fromAccountId;
+
+    @Column(nullable = false)
+    private UUID toAccountId;
+
+    @Column(nullable = false)
+    private long amountMinor;
+
+    @Column(nullable = false, length = 3)
+    private String currency;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private TransferStatus status;
+
+    @Column(length = 140)
+    private String reference;
+
+    @Column(nullable = false)
+    private Instant createdAt;
+
+    /** True only for a transfer created in code, so saving it is a plain INSERT. */
+    @Transient
+    private boolean isNew;
+
+    protected Transfer() {
+        // required by JPA
+    }
+
+    Transfer(UUID fromAccountId, UUID toAccountId, long amountMinor, String currency, String reference,
+            Instant createdAt) {
+        this.id = UUID.randomUUID();
+        this.fromAccountId = fromAccountId;
+        this.toAccountId = toAccountId;
+        this.amountMinor = amountMinor;
+        this.currency = currency;
+        this.status = TransferStatus.COMPLETED;
+        this.reference = reference;
+        this.createdAt = createdAt;
+        this.isNew = true;
+    }
+
+    @Override
+    public UUID getId() {
+        return id;
+    }
+
+    @Override
+    public boolean isNew() {
+        return isNew;
+    }
+
+    public UUID getFromAccountId() {
+        return fromAccountId;
+    }
+
+    public UUID getToAccountId() {
+        return toAccountId;
+    }
+
+    public long getAmountMinor() {
+        return amountMinor;
+    }
+
+    public String getCurrency() {
+        return currency;
+    }
+
+    public TransferStatus getStatus() {
+        return status;
+    }
+
+    public String getReference() {
+        return reference;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+}

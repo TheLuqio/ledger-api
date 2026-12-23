@@ -2,9 +2,14 @@ package io.github.theluqio.ledger.account;
 
 import java.util.UUID;
 
-public class AccountNotFoundException extends RuntimeException {
+import org.springframework.http.HttpStatus;
+
+import io.github.theluqio.ledger.common.ApiException;
+
+public class AccountNotFoundException extends ApiException {
 
     public AccountNotFoundException(UUID id) {
-        super("No account with id " + id);
+        super(HttpStatus.NOT_FOUND, "account-not-found", "Account not found",
+                "No account with id " + id);
     }
 }

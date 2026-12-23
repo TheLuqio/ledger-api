@@ -17,9 +17,6 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
-import io.github.theluqio.ledger.account.AccountNotFoundException;
-import io.github.theluqio.ledger.account.UnsupportedCurrencyException;
-
 /** Turns every error into an RFC 9457 problem details response. */
 @RestControllerAdvice
 class ApiExceptionHandler extends ResponseEntityExceptionHandler {
@@ -27,13 +24,8 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
     @ExceptionHandler
-    ProblemDetail handle(AccountNotFoundException ex) {
-        return problem(HttpStatus.NOT_FOUND, "account-not-found", "Account not found", ex.getMessage());
-    }
-
-    @ExceptionHandler
-    ProblemDetail handle(UnsupportedCurrencyException ex) {
-        return problem(HttpStatus.BAD_REQUEST, "unsupported-currency", "Unsupported currency", ex.getMessage());
+    ProblemDetail handle(ApiException ex) {
+        return problem(ex.getStatus(), ex.getType(), ex.getTitle(), ex.getMessage());
     }
 
     @ExceptionHandler
