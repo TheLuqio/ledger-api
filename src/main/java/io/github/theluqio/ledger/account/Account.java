@@ -64,9 +64,7 @@ public class Account {
     /** Takes money out. Only system funding accounts may go below zero. */
     public void withdraw(long amountMinor) {
         requirePositive(amountMinor);
-        if (type != AccountType.SYSTEM && balanceMinor < amountMinor) {
-            throw new InsufficientFundsException(id);
-        }
+        requireFunds(amountMinor);
         balanceMinor = Math.subtractExact(balanceMinor, amountMinor);
     }
 
@@ -74,6 +72,12 @@ public class Account {
     public void deposit(long amountMinor) {
         requirePositive(amountMinor);
         balanceMinor = Math.addExact(balanceMinor, amountMinor);
+    }
+
+    public void requireFunds(long amountMinor) {
+        if (type != AccountType.SYSTEM && balanceMinor < amountMinor) {
+            throw new InsufficientFundsException(id);
+        }
     }
 
     public void requireActive() {

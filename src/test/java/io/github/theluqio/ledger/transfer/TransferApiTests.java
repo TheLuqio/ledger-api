@@ -55,8 +55,9 @@ class TransferApiTests {
         Long incomplete = jdbc.queryForObject("""
                 SELECT count(*) FROM transfers t WHERE (
                     SELECT count(*) FROM ledger_entries e
-                    WHERE e.transfer_id = t.id AND e.amount_minor = t.amount_minor) <> 2""", Long.class);
-        assertThat(incomplete).as("transfers without exactly two entries").isZero();
+                    WHERE e.transfer_id = t.id AND e.amount_minor = t.amount_minor)
+                    <> CASE t.status WHEN 'COMPLETED' THEN 2 ELSE 0 END""", Long.class);
+        assertThat(incomplete).as("transfers with the wrong number of entries").isZero();
     }
 
     @Test

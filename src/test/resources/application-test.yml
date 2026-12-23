@@ -4,3 +4,8 @@ spring:
     driver-class-name: org.testcontainers.jdbc.ContainerDatabaseDriver
     username: test
     password: test
+
+# Most tests send many transfers between new accounts. FraudApiTests turns the rules on.
+ledger:
+  fraud:
+    enabled: false
