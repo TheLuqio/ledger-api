@@ -9,6 +9,10 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+  jackson:
+    deserialization:
+      # Reject 10.5 as an amount instead of silently cutting it to 10.
+      accept-float-as-int: false
   flyway:
     enabled: true
     locations: classpath:db/migration

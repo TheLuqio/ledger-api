@@ -61,6 +61,33 @@ public class Account {
         return new Account(UUID.randomUUID(), ownerName, currency, createdAt);
     }
 
+    /** Takes money out. Only system funding accounts may go below zero. */
+    public void withdraw(long amountMinor) {
+        requirePositive(amountMinor);
+        if (type != AccountType.SYSTEM && balanceMinor < amountMinor) {
+            throw new InsufficientFundsException(id);
+        }
+        balanceMinor = Math.subtractExact(balanceMinor, amountMinor);
+    }
+
+    /** Puts money in. */
+    public void deposit(long amountMinor) {
+        requirePositive(amountMinor);
+        balanceMinor = Math.addExact(balanceMinor, amountMinor);
+    }
+
+    public void requireActive() {
+        if (status != AccountStatus.ACTIVE) {
+            throw new AccountNotActiveException(id, status);
+        }
+    }
+
+    private static void requirePositive(long amountMinor) {
+        if (amountMinor <= 0) {
+            throw new IllegalArgumentException("Amount must be positive");
+        }
+    }
+
     public UUID getId() {
         return id;
     }
