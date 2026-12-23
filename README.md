@@ -4,8 +4,8 @@ A REST API for accounts and money transfers built on double-entry bookkeeping.
 The goal is a small service that can never lose, create or duplicate money, even
 when many requests hit the same account at once.
 
-> Status: accounts, deposits and transfers work. Idempotency and the concurrency
-> test suite are next.
+> Status: accounts, deposits, transfers and idempotency work. The concurrency
+> test suite is next.
 
 ## Tech stack
 
@@ -64,6 +64,22 @@ If any step fails, nothing is saved. Accounts are seen from the bank's side, so 
 credit raises a customer's balance and a debit lowers it. Ledger entries are
 append-only, enforced by a database trigger.
 
+### Safe retries
+
+Deposits and transfers need an `Idempotency-Key` header, for example a UUID. If a
+client never got the answer, it sends the same request with the same key again.
+
+| Request | Result |
+| --- | --- |
+| New key | Money moves, 201 |
+| Same key, same request | The original transfer again, no money moves |
+| Same key, different request | 422 |
+| No key | 400 |
+
+The key is saved in the same transaction as the transfer. A second request with
+the same key waits for the first one to finish. A refused request does not use up
+its key, so it can be retried, for example after adding money.
+
 ## Run the tests
 
 Requirements: Java 21, Maven and a running Docker daemon (Testcontainers starts
@@ -78,6 +94,6 @@ mvn verify
 - [x] Project skeleton, Docker Compose, Flyway, CI
 - [x] Accounts
 - [x] Transfers with double-entry ledger entries and row locking
-- [ ] Idempotency keys
+- [x] Idempotency keys
 - [ ] Concurrency and invariant tests
 - [ ] API documentation and design notes
