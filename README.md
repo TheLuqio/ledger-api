@@ -4,8 +4,8 @@ A REST API for accounts and money transfers built on double-entry bookkeeping.
 The goal is a small service that can never lose, create or duplicate money, even
 when many requests hit the same account at once.
 
-> Status: accounts work; transfers, idempotency and the
-> concurrency test suite are being added step by step.
+> Status: accounts, deposits and transfers work. Idempotency and the concurrency
+> test suite are next.
 
 ## Tech stack
 
@@ -42,8 +42,27 @@ To run the app from your IDE instead, start only the database with
 
 Balances are integers in minor units, so `1050` means 10.50 EUR. EUR, USD and
 GBP are supported: each has a system funding account, created by a migration,
-that will be the other side of every deposit. Errors follow RFC 9457 (problem
+that is the other side of every deposit. Errors follow RFC 9457 (problem
 details).
+
+## Deposits and transfers
+
+| Method | Path | Result |
+| --- | --- | --- |
+| POST | `/api/v1/accounts/{id}/deposits` | Funds an account from the system account |
+| POST | `/api/v1/transfers` | Moves money between two accounts |
+| GET | `/api/v1/transfers/{id}` | Returns a transfer with its two ledger entries |
+| GET | `/api/v1/accounts/{id}/entries` | Lists ledger entries, newest first |
+
+Every transfer is one database transaction that:
+
+1. locks both account rows, lower id first, so opposite transfers cannot deadlock
+2. checks that both accounts are active, use the same currency and have the money
+3. writes the transfer, one debit and one credit, and updates both balances
+
+If any step fails, nothing is saved. Accounts are seen from the bank's side, so a
+credit raises a customer's balance and a debit lowers it. Ledger entries are
+append-only, enforced by a database trigger.
 
 ## Run the tests
 
@@ -58,7 +77,7 @@ mvn verify
 
 - [x] Project skeleton, Docker Compose, Flyway, CI
 - [x] Accounts
-- [ ] Transfers with double-entry ledger entries and row locking
+- [x] Transfers with double-entry ledger entries and row locking
 - [ ] Idempotency keys
 - [ ] Concurrency and invariant tests
 - [ ] API documentation and design notes
