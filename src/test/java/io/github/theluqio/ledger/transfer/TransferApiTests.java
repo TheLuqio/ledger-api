@@ -232,7 +232,8 @@ class TransferApiTests {
     }
 
     private MvcTestResult post(String path, String body) {
-        return mvc.post().uri(path).contentType(MediaType.APPLICATION_JSON).content(body).exchange();
+        return mvc.post().uri(path).header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON).content(body).exchange();
     }
 
     private static <T> T read(MvcTestResult result, String path) {
