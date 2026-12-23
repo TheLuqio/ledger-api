@@ -30,6 +30,12 @@ management:
       probes:
         enabled: true
 
+logging:
+  pattern:
+    # Shows the request id in every log line, see RequestLoggingFilter.
+    correlation: "[%X{requestId:-}] "
+
 springdoc:
+  default-produces-media-type: application/json
   swagger-ui:
     path: /swagger-ui.html

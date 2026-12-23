@@ -3,6 +3,9 @@ package io.github.theluqio.ledger.account;
 import java.net.URI;
 import java.util.UUID;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 
 import org.springframework.http.ResponseEntity;
@@ -13,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+@Tag(name = "Accounts")
 @RestController
 @RequestMapping("/api/v1/accounts")
 class AccountController {
@@ -23,6 +27,9 @@ class AccountController {
         this.accountService = accountService;
     }
 
+    @Operation(summary = "Open an account")
+    @ApiResponse(responseCode = "201", description = "Account opened")
+    @ApiResponse(responseCode = "400", description = "Invalid input or unsupported currency")
     @PostMapping
     ResponseEntity<AccountResponse> open(@Valid @RequestBody CreateAccountRequest request) {
         Account account = accountService.open(request.ownerName(), request.currency());
@@ -30,6 +37,9 @@ class AccountController {
                 .body(AccountResponse.from(account));
     }
 
+    @Operation(summary = "Get an account and its balance")
+    @ApiResponse(responseCode = "200", description = "The account")
+    @ApiResponse(responseCode = "404", description = "Unknown account")
     @GetMapping("/{id}")
     AccountResponse get(@PathVariable("id") UUID id) {
         return AccountResponse.from(accountService.get(id));
